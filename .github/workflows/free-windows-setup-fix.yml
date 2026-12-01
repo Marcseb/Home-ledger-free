@@ -1,0 +1,68 @@
+name: Publish corrected Free Windows setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-bootstrap:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      - name: Test command handling
+        run: node --test scripts/test-installer-npm.mjs
+      - name: Install local pnpm with the corrected Windows helper
+        run: node scripts/test-installer-npm-windows.mjs
+
+  publish:
+    needs: windows-bootstrap
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: free-v1.0.10
+      SERVER_ARCHIVE: home-ledger-free-v1.0.10-code_3-server-source-windows-setup-fix-1.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.1
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check installer
+        run: |
+          node --check scripts/install-home-ledger-server.mjs
+          node --test scripts/test-installer-npm.mjs
+      - name: Build and validate corrected source archive
+        run: pnpm run package:server -- "$SERVER_ARCHIVE"
+      - name: Prepare version-pinned Windows setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed \
+            -e "s|@@RELEASE_TAG@@|$RELEASE_TAG|g" \
+            -e "s|@@SERVER_ARCHIVE@@|$SERVER_ARCHIVE|g" \
+            scripts/bootstrap/home-ledger-server-bootstrap-windows.ps1.template \
+            > downloads/home-ledger-free-server-setup-windows.ps1
+          ! grep -Eq '@@(RELEASE_TAG|SERVER_ARCHIVE)@@' downloads/home-ledger-free-server-setup-windows.ps1
+          printf 'Source commit: %s\nArchive: %s\n' "$GITHUB_SHA" "$SERVER_ARCHIVE" \
+            > downloads/home-ledger-free-windows-setup-fix-1.txt
+      - name: Publish corrected archive without replacing original source assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            "downloads/$SERVER_ARCHIVE" \
+            "downloads/$SERVER_ARCHIVE.sha256" \
+            downloads/home-ledger-free-windows-setup-fix-1.txt
+          gh release upload "$RELEASE_TAG" \
+            downloads/home-ledger-free-server-setup-windows.ps1 --clobber

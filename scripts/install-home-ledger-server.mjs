@@ -67,9 +67,23 @@ const run = (command, args, options = {}) => spawnSync(command, args, {
 const runPnpm = (args, options = {}) => process.platform === "win32"
   ? run("cmd.exe", ["/d", "/s", "/c", `pnpm ${args.join(" ")}`], options)
   : run("pnpm", args, options);
-const runNpm = (args) => process.platform === "win32"
-  ? run("cmd.exe", ["/d", "/s", "/c", `npm ${args.map((argument) => `"${argument}"`).join(" ")}`])
-  : run("npm", args);
+const runNpm = (args) => {
+  if (process.platform !== "win32") return run("npm", args);
+  // Run npm's JS entry point directly. Passing individually quoted arguments
+  // through cmd.exe can leave literal quotes around "install" on Windows.
+  const candidates = [resolve(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js")];
+  if (!existsSync(candidates[0])) {
+    const located = run("where.exe", ["npm.cmd"], { capture: true });
+    if (located.status === 0) {
+      for (const shim of located.stdout.trim().split(/\r?\n/).filter(Boolean)) {
+        candidates.push(resolve(dirname(shim), "node_modules/npm/bin/npm-cli.js"));
+      }
+    }
+  }
+  const npmCli = candidates.find((candidate) => existsSync(candidate));
+  if (!npmCli) return { status: 1, error: new Error("Could not locate npm-cli.js. Install Node.js with npm.") };
+  return run(process.execPath, [npmCli, ...args]);
+};
 
 const localPnpmRoot = resolve(root, ".tools/pnpm");
 const localPnpmBin = resolve(localPnpmRoot, "node_modules/.bin");
