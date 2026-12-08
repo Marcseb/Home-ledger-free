@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import test from "node:test";
 
@@ -55,3 +57,19 @@ for (const platform of ["linux", "darwin"]) {
     assert.deepEqual(f.calls[0].args, ["install"]);
   });
 }
+
+test("root preinstall uses cross-platform Node verification instead of sh", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.scripts.preinstall, "node scripts/verify-pnpm.mjs");
+  const scriptPath = fileURLToPath(new URL("./verify-pnpm.mjs", import.meta.url));
+  const ok = spawnSync(process.execPath, [scriptPath], {
+    encoding: "utf8",
+    env: { ...process.env, npm_config_user_agent: "pnpm/10.26.1 npm/? node/v24.16.0 win32 x64" },
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+  const fail = spawnSync(process.execPath, [scriptPath], {
+    encoding: "utf8",
+    env: { ...process.env, npm_config_user_agent: "npm/11.0.0 node/v24.16.0 win32 x64" },
+  });
+  assert.equal(fail.status, 1);
+});

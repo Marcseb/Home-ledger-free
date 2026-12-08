@@ -61,6 +61,7 @@ try {
       'artifacts/api-server/package.json',
       'artifacts/api-server/src/index.ts',
       'scripts/start-home-ledger-server.sh',
+      'scripts/verify-pnpm.mjs',
       'scripts/install-home-ledger-server.mjs',
       'scripts/install-home-ledger-server-linux.sh',
       'scripts/install-home-ledger-server-macos.sh',

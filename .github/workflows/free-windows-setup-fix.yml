@@ -18,6 +18,26 @@ jobs:
         run: node --test scripts/test-installer-npm.mjs
       - name: Install local pnpm with the corrected Windows helper
         run: node scripts/test-installer-npm-windows.mjs
+      - name: Verify pnpm install and server build on Windows without sh in PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $nodeDir = Split-Path -Parent (Get-Command node).Source
+          $sysDir = Join-Path $env:SystemRoot "System32"
+          $psDir = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0"
+          $env:Path = "$nodeDir;$sysDir;$psDir"
+          if (Get-Command sh -ErrorAction SilentlyContinue) {
+            throw "sh should not be on PATH for this clean-Windows check."
+          }
+          $localPnpm = Join-Path $PWD ".tools\pnpm-ci"
+          $npmCli = Join-Path $nodeDir "node_modules\npm\bin\npm-cli.js"
+          & node $npmCli install --prefix $localPnpm --no-save --no-audit --no-fund pnpm@10.26.1
+          if ($LASTEXITCODE -ne 0) { throw "Local pnpm install failed." }
+          $env:Path = "$(Join-Path $localPnpm 'node_modules\.bin');$env:Path"
+          & pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "pnpm install failed." }
+          & pnpm --filter @workspace/api-server run build
+          if ($LASTEXITCODE -ne 0) { throw "api-server build failed." }
 
   publish:
     needs: windows-bootstrap
@@ -26,7 +46,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: free-v1.0.10
-      SERVER_ARCHIVE: home-ledger-free-v1.0.10-code_3-server-source-windows-setup-fix-1.zip
+      SERVER_ARCHIVE: home-ledger-free-v1.0.10-code_3-server-source-windows-setup-fix-2.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,6 +60,7 @@ jobs:
       - name: Check installer
         run: |
           node --check scripts/install-home-ledger-server.mjs
+          node --check scripts/verify-pnpm.mjs
           node --test scripts/test-installer-npm.mjs
       - name: Build and validate corrected source archive
         run: pnpm run package:server -- "$SERVER_ARCHIVE"
@@ -54,7 +75,7 @@ jobs:
             > downloads/home-ledger-free-server-setup-windows.ps1
           ! grep -Eq '@@(RELEASE_TAG|SERVER_ARCHIVE)@@' downloads/home-ledger-free-server-setup-windows.ps1
           printf 'Source commit: %s\nArchive: %s\n' "$GITHUB_SHA" "$SERVER_ARCHIVE" \
-            > downloads/home-ledger-free-windows-setup-fix-1.txt
+            > downloads/home-ledger-free-windows-setup-fix-2.txt
       - name: Publish corrected archive without replacing original source assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,6 +84,6 @@ jobs:
           gh release upload "$RELEASE_TAG" \
             "downloads/$SERVER_ARCHIVE" \
             "downloads/$SERVER_ARCHIVE.sha256" \
-            downloads/home-ledger-free-windows-setup-fix-1.txt
+            downloads/home-ledger-free-windows-setup-fix-2.txt
           gh release upload "$RELEASE_TAG" \
             downloads/home-ledger-free-server-setup-windows.ps1 --clobber

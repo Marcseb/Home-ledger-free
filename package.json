@@ -4,7 +4,7 @@
   "packageManager": "pnpm@10.26.1",
   "license": "MIT",
   "scripts": {
-    "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
+    "preinstall": "node scripts/verify-pnpm.mjs",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "package:android-free-source": "node scripts/src/package-android-source.mjs",
     "package:server": "node scripts/src/package-linux-server.mjs",
